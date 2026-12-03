@@ -12,5 +12,5 @@ Primero sube los cambios a GitHub: doble clic en actualizar-planeaciones.bat
 3. Escribe esto y presiona Enter (descarga la version nueva y la publica):
    cd ~/cloudshell_open/planeaciones && git pull && bash publicar-firebase/f.sh
 
-4. Cuando diga "=== LISTO ===", la pagina esta en el link que aparece en pantalla.
-   Normalmente: https://generador-planeaciones.web.app
+4. Cuando diga "=== LISTO ===", la pagina esta en:
+   https://planeaciones-sonora.web.app

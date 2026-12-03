@@ -1,12 +1,11 @@
 """Publica el Generador de planeaciones en Firebase Hosting con la sesion de Cloud Shell
 (API oficial de Google). Solo sube los archivos publicos de la pagina (los de la carpeta de arriba).
-No activa pagos ni borra nada. Resultado: https://generador-planeaciones.web.app
-(si ese nombre ya lo tiene otra persona en el mundo, prueba los siguientes de la lista)."""
+No activa pagos ni borra nada. Resultado: https://planeaciones-sonora.web.app"""
 import gzip, hashlib, json, os, subprocess, sys, urllib.error, urllib.request
 
 AQUI = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # carpeta de la pagina
 CANDIDATOS = [os.environ["FB_SITIO"]] if os.environ.get("FB_SITIO") else [
-    "generador-planeaciones", "planeaciones-nem", "planeaciones-sonora", "generador-planeaciones-nem"]
+    "planeaciones-sonora"]   # direccion definitiva (publicada el 3-dic-2026)
 PROYECTO = os.environ.get("DEVSHELL_PROJECT_ID") or os.environ.get("GOOGLE_CLOUD_PROJECT") or ""
 API = os.environ.get("FB_API", "https://firebasehosting.googleapis.com/v1beta1")
 
