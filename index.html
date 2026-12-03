@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Generador de planeaciones didácticas</title>
+<style>
+  /* ===== Estilos de la página (formulario) ===== */
+  :root { --verde:#2f6b4f; --verde-claro:#e6f0ea; --borde:#cfd6d1; --texto:#1f2a24; --gris:#5b665f; --azul:#2a72d6; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Segoe UI", system-ui, sans-serif; color:var(--texto); background:#f4f6f3; }
+  header.barra { position:sticky; top:0; z-index:5; background:var(--verde); color:#fff; padding:10px 16px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  header.barra h1 { font-size:18px; margin:0 12px 0 0; flex:1 1 220px; }
+  header.barra button, header.barra label.boton { background:#fff; color:var(--verde); border:0; border-radius:8px; padding:8px 12px; font-weight:600; cursor:pointer; font-size:14px; }
+  header.barra button.principal { background:#ffd166; color:#3a2c00; }
+  main { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap:16px; padding:16px; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  #formulario { min-width:0; }
+  #vista { position:sticky; top:64px; height:calc(100vh - 80px); background:#fff; border:1px solid var(--borde); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }
+  @media (max-width: 1000px) { #vista { position:static; height:80vh; } }
+  #vista .tit { padding:8px 12px; font-weight:600; border-bottom:1px solid var(--borde); background:var(--verde-claro); }
+  #vista iframe { flex:1; border:0; width:100%; }
+  fieldset { background:#fff; border:1px solid var(--borde); border-radius:12px; margin:0 0 16px; padding:14px 16px; }
+  legend { font-weight:700; color:var(--verde); padding:0 6px; font-size:16px; }
+  .ayuda { color:var(--gris); font-size:13px; margin:2px 0 10px; }
+  .campo { margin:0 0 10px; }
+  .campo > span { display:block; font-weight:600; font-size:14px; margin-bottom:3px; }
+  input[type=text], input[type=number], select, textarea { width:100%; padding:8px 10px; border:1px solid var(--borde); border-radius:8px; font:inherit; font-size:14px; background:#fff; }
+  textarea { min-height:60px; resize:vertical; }
+  .fila { display:flex; gap:10px; flex-wrap:wrap; }
+  .fila > .campo { flex:1 1 160px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chips label { border:1px solid var(--borde); border-radius:999px; padding:4px 10px; font-size:13px; cursor:pointer; background:#fff; }
+  .chips label:has(input:checked) { background:var(--verde-claro); border-color:var(--verde); }
+  .chips input { margin-right:4px; }
+  details.sesion { border:1px solid var(--borde); border-radius:10px; margin:0 0 12px; background:#fafcfa; }
+  details.sesion > summary { cursor:pointer; padding:10px 12px; font-weight:700; }
+  details.sesion > .cuerpo { padding:4px 12px 12px; }
+  .momento { border-left:4px solid var(--verde); background:#fff; padding:8px 10px; margin:10px 0; border-radius:6px; }
+  .momento h4 { margin:0 0 6px; }
+  .act { display:grid; grid-template-columns: 1fr 150px 130px 34px; gap:6px; margin-bottom:6px; align-items:start; }
+  @media (max-width: 600px) { .act { grid-template-columns: 1fr 1fr; } .act textarea { grid-column: 1 / -1; } }
+  .act textarea { min-height:44px; }
+  button.mini { border:1px solid var(--borde); background:#fff; border-radius:8px; padding:6px 10px; cursor:pointer; font-size:13px; }
+  button.mini:hover { background:var(--verde-claro); }
+  button.quitar { color:#a12a2a; }
+  .tarjeta { border:1px dashed var(--borde); border-radius:8px; padding:8px 10px; margin-bottom:8px; background:#fff; }
+  .tarjeta .encabezado { display:flex; justify-content:space-between; align-items:center; font-weight:600; margin-bottom:6px; }
+  #aviso { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#1f2a24; color:#fff; padding:8px 14px; border-radius:8px; opacity:0; transition:opacity .3s; pointer-events:none; }
+  #aviso.ver { opacity:1; }
+</style>
+</head>
+<body>
+
+<header class="barra">
+  <h1>📝 Generador de planeaciones</h1>
+  <button id="btnEjemplo" title="Llena el formulario con la planeación de ejemplo (Detectives de la Revolución)">Cargar ejemplo</button>
+  <button id="btnNueva">Nueva (en blanco)</button>
+  <button id="btnGuardar" title="Guarda tus datos en un archivo para usarlos después">Guardar datos (.json)</button>
+  <label class="boton" title="Abre un archivo .json guardado antes">Abrir datos<input type="file" id="archivo" accept=".json" hidden></label>
+  <button id="btnWord" class="principal">⬇ Descargar Word</button>
+  <button id="btnPdf" class="principal">🖨 Imprimir / PDF</button>
+</header>
+
+<main>
+  <div id="formulario"></div>
+  <section id="vista">
+    <div class="tit">Vista previa de la planeación (se actualiza sola)</div>
+    <iframe id="marco" title="Vista previa"></iframe>
+  </section>
+</main>
+<div id="aviso"></div>
+
+<script>
+/* =====================================================================
+   GENERADOR DE PLANEACIONES
+   - El formulario guarda todo en el objeto "estado".
+   - Cada cambio se guarda en el navegador (localStorage) y redibuja la vista previa.
+   - La vista previa se arma con la misma estructura fija de la plantilla
+     (7 secciones) y se puede descargar como Word o imprimir como PDF.
+   ===================================================================== */
+
+const BLOOM = ['Recordar', 'Comprender', 'Aplicar', 'Analizar', 'Evaluar', 'Crear'];
+const CAMPOS = ['Lenguajes', 'Saberes y Pensamiento Científico', 'Ética, Naturaleza y Sociedades', 'De lo Humano y lo Comunitario'];
+const EJES = ['Inclusión', 'Pensamiento crítico', 'Interculturalidad crítica', 'Igualdad de género', 'Vida saludable',
+  'Apropiación de las culturas a través de la lectura y la escritura', 'Artes y experiencias estéticas'];
+const GRADOS = ['1.º', '2.º', '3.º', '4.º', '5.º', '6.º'];
+const faseDe = g => ({ '1.º': 3, '2.º': 3, '3.º': 4, '4.º': 4, '5.º': 5, '6.º': 5 })[g] || '';
+const CLAVE = 'generador-planeacion-v1';
+
+/* ---------- Plantillas vacías ---------- */
+const momentoVacio = (min) => ({ min, resumen: '', acts: [{ t: '', b: '', v: '' }] });
+const sesionVacia = (etapa = 0) => ({
+  etapa, titulo: '', duracion: 60, vistazo: '', bloom: [], proposito: '',
+  recursoEt: 'Recurso principal', recurso: '', materiales: '',
+  inicio: momentoVacio(10), desarrollo: momentoVacio(40), cierre: momentoVacio(10),
+  enfasis: '', evalBloom: '', indicador: '', evidencia: '', instrumento: 'Lista de cotejo'
+});
+const ETAPAS_AS = [
+  { nombre: 'Punto de partida (sensibilización)', corto: 'Punto de partida', detalle: '', evidencia: '' },
+  { nombre: 'Lo que sé y lo que quiero saber', corto: 'Lo que sé y quiero saber', detalle: '', evidencia: '' },
+  { nombre: 'Organicemos las actividades', corto: 'Organicemos', detalle: '', evidencia: '' },
+  { nombre: 'Creatividad en marcha', corto: 'Creatividad en marcha', detalle: '', evidencia: '' },
+  { nombre: 'Compartimos y evaluamos lo aprendido', corto: 'Compartimos y evaluamos', detalle: '', evidencia: '' }
+];
+function estadoVacio() {
+  return {
+    titulo: '', instrucciones: true,
+    escuela: '', practicante: '', tutor: '', grado: '', fechas: '', duracion: 60,
+    campo: '', vinculados: [], contenido: '', pda: '', ejes: [], metodologia: 'Aprendizaje Servicio (AS)',
+    proyecto: { nombre: '', necesidad: '', bloom: [], proposito: '', servicio: '', producto: '', contexto: '' },
+    rutaIntro: '', etapas: JSON.parse(JSON.stringify(ETAPAS_AS)),
+    sesiones: [sesionVacia(0)],
+    evalIntro: '',
+    encuesta: { titulo: 'Encuesta para la comunidad', preguntas: '' },
+    rubrica: { titulo: 'Rúbrica', criterios: [] },
+    autoeval: { titulo: 'Autoevaluación', items: '', frase: '' },
+    recursos: ''
+  };
+}
+
+/* ---------- Estado + guardado en el navegador ---------- */
+let estado;
+try { estado = JSON.parse(localStorage.getItem(CLAVE)) || estadoVacio(); } catch (e) { estado = estadoVacio(); }
+
+function guardarLocal() { try { localStorage.setItem(CLAVE, JSON.stringify(estado)); } catch (e) {} }
+function avisar(msg) { const a = document.getElementById('aviso'); a.textContent = msg; a.classList.add('ver'); setTimeout(() => a.classList.remove('ver'), 1800); }
+
+// Lee o escribe un valor usando una ruta tipo "sesiones.0.inicio.min"
+function obtener(ruta) { return ruta.split('.').reduce((o, k) => (o == null ? o : o[k]), estado); }
+function poner(ruta, valor) {
+  const partes = ruta.split('.'); const ultima = partes.pop();
+  const obj = partes.reduce((o, k) => o[k], estado); obj[ultima] = valor;
+}
+
+/* ---------- Utilidades de texto ---------- */
+const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// Si el dato está vacío, muestra [texto entre corchetes] para completar después
+const dato = (v, falta) => (String(v ?? '').trim() ? esc(v) : `<span class="falta">[${esc(falta)}]</span>`);
+const lineas = s => String(s || '').split('\n').map(x => x.trim()).filter(Boolean);
+const ordenBloom = arr => BLOOM.filter(b => (arr || []).includes(b));
+function hoy() {
+  const m = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const d = new Date(); return `${d.getDate()} de ${m[d.getMonth()]} de ${d.getFullYear()}`;
+}
+function listaY(nums) { // 1 → "1"; 2,3 → "2 y 3"; 5,6,7 → "5, 6 y 7"
+  if (nums.length < 2) return nums.join('');
+  return nums.slice(0, -1).join(', ') + ' y ' + nums[nums.length - 1];
+}
+// Nivel de Bloom de un momento: del más bajo al más alto que aparece en sus actividades
+function bloomMomento(m) {
+  const nv = ordenBloom(m.acts.map(a => a.b));
+  if (!nv.length) return '';
+  return nv.length === 1 ? nv[0] : nv[0] + ' → ' + nv[nv.length - 1];
+}
+
+/* =====================================================================
+   FORMULARIO
+   ===================================================================== */
+function campo(etiqueta, ruta, tipo = 'text', extra = {}) {
+  const v = obtener(ruta) ?? '';
+  const ph = extra.ph ? ` placeholder="${esc(extra.ph)}"` : '';
+  let control;
+  if (tipo === 'textarea') control = `<textarea data-k="${ruta}"${ph}>${esc(v)}</textarea>`;
+  else if (tipo === 'select') control = `<select data-k="${ruta}"><option value="">— Elegir —</option>${extra.op.map(o => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  else control = `<input type="${tipo}" data-k="${ruta}" value="${esc(v)}"${ph}${tipo === 'number' ? ' min="0"' : ''}>`;
+  return `<label class="campo"><span>${etiqueta}</span>${control}${extra.ayuda ? `<div class="ayuda">${extra.ayuda}</div>` : ''}</label>`;
+}
+function chips(etiqueta, ruta, opciones) {
+  const sel = obtener(ruta) || [];
+  return `<div class="campo"><span style="font-weight:600;font-size:14px">${etiqueta}</span><div class="chips">${opciones.map(o =>
+    `<label><input type="checkbox" data-arr="${ruta}" value="${esc(o)}"${sel.includes(o) ? ' checked' : ''}>${esc(o)}</label>`).join('')}</div></div>`;
+}
+const boton = (texto, accion, i = '', j = '', clase = '') => `<button type="button" class="mini ${clase}" data-act="${accion}" data-i="${i}" data-j="${j}">${texto}</button>`;
+
+function formMomento(si, clave, nombre) {
+  const m = estado.sesiones[si][clave], base = `sesiones.${si}.${clave}`;
+  return `<div class="momento"><h4>${nombre}</h4>
+    <div class="fila">${campo('Minutos', base + '.min', 'number')}${campo('Resumen corto (para el diagrama «de un vistazo»)', base + '.resumen', 'text', { ph: 'Ej. Boleto de entrada y redacción de la encuesta' })}</div>
+    <div class="ayuda">Actividades: verbo en infinitivo (Proyectar, Leer, Organizar…). El nivel de Bloom se agrega solo, en cursivas, al final.</div>
+    ${m.acts.map((a, j) => `<div class="act">
+      <textarea data-k="${base}.acts.${j}.t" placeholder="Actividad ${j + 1}">${esc(a.t)}</textarea>
+      <select data-k="${base}.acts.${j}.b"><option value="">Bloom…</option>${BLOOM.map(b => `<option${b === a.b ? ' selected' : ''}>${b}</option>`).join('')}</select>
+      <input type="text" data-k="${base}.acts.${j}.v" value="${esc(a.v)}" placeholder="verbo (opcional)">
+      ${boton('✕', 'quitarAct', si, clave + ':' + j, 'quitar')}
+    </div>`).join('')}
+    ${boton('+ Agregar actividad', 'agregarAct', si, clave)}
+  </div>`;
+}
+
+function formSesion(s, i) {
+  const opcionesEtapa = estado.etapas.map((e, k) => `<option value="${k}"${+s.etapa === k ? ' selected' : ''}>Etapa ${k + 1} · ${esc(e.nombre || 'sin nombre')}</option>`).join('');
+  return `<details class="sesion"${s._abierta ? ' open' : ''} data-sesion="${i}">
+    <summary>Sesión ${i + 1} · ${esc(s.titulo || 'sin título')}</summary>
+    <div class="cuerpo">
+      <div class="fila">
+        <label class="campo"><span>Etapa</span><select data-k="sesiones.${i}.etapa" data-num="1">${opcionesEtapa}</select></label>
+        ${campo('Duración (min)', `sesiones.${i}.duracion`, 'number')}
+      </div>
+      ${campo('Título de la sesión (puede ser una pregunta)', `sesiones.${i}.titulo`, 'text', { ph: '¿Qué sabe la comunidad sobre…?' })}
+      ${campo('Título corto para el diagrama «de un vistazo»', `sesiones.${i}.vistazo`, 'text', { ph: 'Ej. ¿qué sabe la comunidad?' })}
+      ${chips('Niveles de Bloom del propósito (en orden)', `sesiones.${i}.bloom`, BLOOM)}
+      ${campo('Propósito', `sesiones.${i}.proposito`, 'textarea', { ph: 'Recordar… e identificar… mediante…' })}
+      <div class="fila">${campo('Nombre del recurso', `sesiones.${i}.recursoEt`, 'text', { ph: 'Sala del museo / Libro / Video' })}${campo('Recurso', `sesiones.${i}.recurso`, 'text')}</div>
+      ${campo('Materiales (sepáralos con «·» o comas)', `sesiones.${i}.materiales`, 'textarea')}
+      ${formMomento(i, 'inicio', 'Inicio')}
+      ${formMomento(i, 'desarrollo', 'Desarrollo')}
+      ${formMomento(i, 'cierre', 'Cierre')}
+      ${campo('Énfasis docente', `sesiones.${i}.enfasis`, 'textarea', { ph: 'Destacar que…' })}
+      <div class="fila">${campo('Bloom de la evaluación', `sesiones.${i}.evalBloom`, 'select', { op: BLOOM })}${campo('Instrumento', `sesiones.${i}.instrumento`, 'text')}</div>
+      ${campo('Indicador de logro (en 3.ª persona: Formula…, Clasifica…)', `sesiones.${i}.indicador`, 'textarea')}
+      ${campo('Evidencia', `sesiones.${i}.evidencia`, 'text')}
+      <div class="fila" style="gap:6px">${boton('↑ Subir', 'subirSesion', i)}${boton('↓ Bajar', 'bajarSesion', i)}${boton('⧉ Duplicar', 'duplicarSesion', i)}${boton('🗑 Eliminar sesión', 'quitarSesion', i, '', 'quitar')}</div>
+    </div>
+  </details>`;
+}
+
+function dibujarFormulario() {
+  const e = estado;
+  document.getElementById('formulario').innerHTML = `
+  <fieldset><legend>Encabezado</legend>
+    ${campo('Título del documento', 'titulo', 'text', { ph: 'Planeación AS: Detectives de la Revolución' })}
+    <label class="campo"><span><input type="checkbox" data-bool="instrucciones"${e.instrucciones ? ' checked' : ''}> Incluir «Instrucciones de uso» al inicio</span></label>
+  </fieldset>
+
+  <fieldset><legend>1. Datos de identificación</legend>
+    ${campo('Escuela', 'escuela')}
+    <div class="fila">${campo('Practicante', 'practicante')}${campo('Docente tutor(a)', 'tutor')}</div>
+    <div class="fila">${campo('Grado', 'grado', 'select', { op: GRADOS, ayuda: 'La fase se pone sola.' })}${campo('Duración de cada sesión (min)', 'duracion', 'number')}</div>
+    ${campo('Fechas de aplicación', 'fechas', 'text', { ph: 'Del 10 al 21 de noviembre de 2026' })}
+  </fieldset>
+
+  <fieldset><legend>2. Elementos curriculares</legend>
+    <div class="ayuda">Copia el contenido y el PDA textualmente de tu programa analítico.</div>
+    ${campo('Campo formativo', 'campo', 'select', { op: CAMPOS })}
+    ${chips('Campo(s) vinculado(s)', 'vinculados', CAMPOS)}
+    ${campo('Contenido', 'contenido', 'textarea')}
+    ${campo('Proceso de desarrollo de aprendizaje (PDA)', 'pda', 'textarea')}
+    ${chips('Ejes articuladores', 'ejes', EJES)}
+    ${campo('Metodología', 'metodologia', 'text')}
+  </fieldset>
+
+  <fieldset><legend>3. Proyecto</legend>
+    ${campo('Nombre del proyecto', 'proyecto.nombre')}
+    ${campo('Necesidad de la comunidad', 'proyecto.necesidad', 'textarea')}
+    ${chips('Niveles de Bloom del propósito general', 'proyecto.bloom', BLOOM)}
+    ${campo('Propósito general', 'proyecto.proposito', 'textarea')}
+    ${campo('Servicio a la comunidad', 'proyecto.servicio', 'textarea')}
+    ${campo('Producto final', 'proyecto.producto', 'textarea')}
+    ${campo('Vínculo con el contexto', 'proyecto.contexto', 'textarea')}
+  </fieldset>
+
+  <fieldset><legend>4. Ruta del proyecto (etapas)</legend>
+    <div class="ayuda">Vienen las 5 etapas de Aprendizaje Servicio. Puedes cambiarles el nombre, agregar o quitar. Las sesiones de cada etapa se cuentan solas.</div>
+    ${campo('Texto introductorio (opcional)', 'rutaIntro', 'textarea')}
+    ${e.etapas.map((et, k) => `<div class="tarjeta"><div class="encabezado">Etapa ${k + 1} ${boton('✕', 'quitarEtapa', k, '', 'quitar')}</div>
+      <div class="fila">${campo('Nombre completo', `etapas.${k}.nombre`)}${campo('Nombre corto (diagrama)', `etapas.${k}.corto`)}</div>
+      <div class="fila">${campo('Recurso o actividad clave', `etapas.${k}.detalle`, 'text', { ph: 'Sala 1 · boleto de entrada' })}${campo('Evidencia', `etapas.${k}.evidencia`, 'text')}</div>
+    </div>`).join('')}
+    ${boton('+ Agregar etapa', 'agregarEtapa')}
+  </fieldset>
+
+  <fieldset><legend>5. Secuencia didáctica (sesiones)</legend>
+    <div class="ayuda">Cada sesión genera su ficha: vistazo, propósito, recursos, inicio-desarrollo-cierre, énfasis y evaluación. La lista de cotejo se arma sola con los indicadores.</div>
+    ${e.sesiones.map(formSesion).join('')}
+    ${boton('+ Agregar sesión', 'agregarSesion')}
+  </fieldset>
+
+  <fieldset><legend>6. Evaluación formativa</legend>
+    ${campo('Texto introductorio (opcional)', 'evalIntro', 'textarea')}
+    <div class="tarjeta">
+      ${campo('Título de la encuesta (opcional)', 'encuesta.titulo')}
+      ${campo('Preguntas (una por renglón)', 'encuesta.preguntas', 'textarea')}
+    </div>
+    <div class="tarjeta">
+      ${campo('Título de la rúbrica', 'rubrica.titulo')}
+      ${e.rubrica.criterios.map((c, k) => `<div class="tarjeta"><div class="encabezado">Criterio ${k + 1} ${boton('✕', 'quitarCriterio', k, '', 'quitar')}</div>
+        <div class="fila">${campo('Criterio', `rubrica.criterios.${k}.c`)}${campo('Bloom', `rubrica.criterios.${k}.b`, 'select', { op: BLOOM })}</div>
+        <div class="fila">${campo('Lo logra (3)', `rubrica.criterios.${k}.n3`)}${campo('En proceso (2)', `rubrica.criterios.${k}.n2`)}${campo('Requiere apoyo (1)', `rubrica.criterios.${k}.n1`)}</div>
+      </div>`).join('')}
+      ${boton('+ Agregar criterio', 'agregarCriterio')}
+    </div>
+    <div class="tarjeta">
+      ${campo('Título de la autoevaluación', 'autoeval.titulo')}
+      ${campo('Enunciados (uno por renglón)', 'autoeval.items', 'textarea', { ph: 'Puedo explicar…' })}
+      ${campo('Frase final para completar (opcional)', 'autoeval.frase', 'text')}
+    </div>
+  </fieldset>
+
+  <fieldset><legend>7. Recursos</legend>
+    ${campo('Recursos y referencias (uno por renglón)', 'recursos', 'textarea')}
+  </fieldset>`;
+}
+
+/* ---------- Eventos del formulario ---------- */
+let temporizador;
+function alCambiar() { guardarLocal(); clearTimeout(temporizador); temporizador = setTimeout(dibujarVista, 250); }
+
+const form = document.getElementById('formulario');
+form.addEventListener('input', ev => {
+  const t = ev.target;
+  if (t.dataset.k) {
+    let v = t.value;
+    if (t.type === 'number' || t.dataset.num) v = v === '' ? '' : Number(v);
+    poner(t.dataset.k, v);
+    // Actualiza el título visible de la sesión sin redibujar todo
+    const m = t.dataset.k.match(/^sesiones\.(\d+)\.titulo$/);
+    if (m) t.closest('details').querySelector('summary').textContent = `Sesión ${+m[1] + 1} · ${v || 'sin título'}`;
+    if (/^etapas\.\d+\.nombre$/.test(t.dataset.k)) { clearTimeout(form._r); form._r = setTimeout(redibujarConservando, 800); }
+  } else if (t.dataset.arr) {
+    const arr = obtener(t.dataset.arr) || [];
+    const nuevo = t.checked ? [...arr, t.value] : arr.filter(x => x !== t.value);
+    poner(t.dataset.arr, BLOOM.includes(t.value) ? ordenBloom(nuevo) : nuevo);
+  } else if (t.dataset.bool) {
+    poner(t.dataset.bool, t.checked);
+  }
+  alCambiar();
+});
+form.addEventListener('toggle', ev => {
+  const d = ev.target; if (d.dataset && d.dataset.sesion != null) estado.sesiones[d.dataset.sesion]._abierta = d.open;
+}, true);
+
+function redibujarConservando() { const y = window.scrollY; dibujarFormulario(); window.scrollTo(0, y); }
+
+form.addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-act]'); if (!b) return;
+  const i = b.dataset.i === '' ? null : +b.dataset.i, j = b.dataset.j, S = estado.sesiones;
+  switch (b.dataset.act) {
+    case 'agregarAct': S[i][j].acts.push({ t: '', b: '', v: '' }); break;
+    case 'quitarAct': { const [cl, k] = j.split(':'); S[i][cl].acts.splice(+k, 1); if (!S[i][cl].acts.length) S[i][cl].acts.push({ t: '', b: '', v: '' }); break; }
+    case 'agregarSesion': {
+      S.forEach(s => s._abierta = false);
+      const nueva = sesionVacia(S.length ? S[S.length - 1].etapa : 0); nueva.duracion = estado.duracion || 60; nueva._abierta = true; S.push(nueva); break;
+    }
+    case 'quitarSesion': if (confirm(`¿Eliminar la sesión ${i + 1}?`)) S.splice(i, 1); else return; break;
+    case 'duplicarSesion': { const c = JSON.parse(JSON.stringify(S[i])); S.splice(i + 1, 0, c); break; }
+    case 'subirSesion': if (i > 0) [S[i - 1], S[i]] = [S[i], S[i - 1]]; break;
+    case 'bajarSesion': if (i < S.length - 1) [S[i + 1], S[i]] = [S[i], S[i + 1]]; break;
+    case 'agregarEtapa': estado.etapas.push({ nombre: '', corto: '', detalle: '', evidencia: '' }); break;
+    case 'quitarEtapa':
+      if (!confirm(`¿Quitar la etapa ${i + 1}?`)) return;
+      estado.etapas.splice(i, 1);
+      S.forEach(s => { if (+s.etapa === i) s.etapa = 0; else if (+s.etapa > i) s.etapa = +s.etapa - 1; });
+      break;
+    case 'agregarCriterio': estado.rubrica.criterios.push({ c: '', b: '', n3: '', n2: '', n1: '' }); break;
+    case 'quitarCriterio': estado.rubrica.criterios.splice(i, 1); break;
+  }
+  redibujarConservando(); alCambiar();
+});
+
+/* =====================================================================
+   DOCUMENTO GENERADO (vista previa, Word y PDF usan este mismo HTML)
+   ===================================================================== */
+const ESTILO_DOC = `
+  body { font-family: Calibri, "Segoe UI", Arial, sans-serif; font-size: 11pt; color: #1b1b1b; line-height: 1.4; margin: 24px; }
+  h1 { font-size: 20pt; margin: 0 0 2px; }
+  h2 { font-size: 14pt; color: #2f6b4f; border-bottom: 2px solid #2f6b4f; padding-bottom: 2px; margin: 22px 0 8px; }
+  h3 { font-size: 12.5pt; color: #2f6b4f; margin: 18px 0 4px; }
+  h4 { font-size: 11.5pt; margin: 12px 0 4px; }
+  p { margin: 4px 0; }
+  .fecha { color: #666; margin-bottom: 10px; }
+  table.datos { border-collapse: collapse; width: 100%; margin: 4px 0 8px; }
+  table.datos th, table.datos td { border: 1px solid #b9c2bc; padding: 5px 8px; text-align: left; vertical-align: top; }
+  table.datos th { background: #e6f0ea; }
+  table.datos td.et { width: 32%; font-weight: bold; }
+  table.diag { border-collapse: separate; border-spacing: 6px; width: 100%; margin: 6px 0 2px; }
+  table.diag td.caja { border: 1.5px solid #c7c5bb; border-radius: 8px; padding: 6px 9px; vertical-align: top; }
+  table.diag td.dest { border: 2px solid #2a72d6; background: #e5eef9; }
+  table.diag td.flecha { color: #999; text-align: center; width: 14px; border: 0; vertical-align: middle; }
+  .peq { color: #666; font-size: 9.5pt; }
+  .pie { color: #777; font-size: 9pt; font-style: italic; text-align: center; margin: 0 0 10px; }
+  table.bloom { border-collapse: separate; border-spacing: 5px 0; width: 100%; margin: 6px 0 2px; }
+  table.bloom td { width: 16.6%; height: 18px; padding: 0 8px; }
+  table.bloom td.esc { border: 1.5px solid #c7c5bb; border-radius: 8px; vertical-align: top; padding-top: 6px; }
+  table.bloom td.esc.dest { border: 2px solid #2a72d6; background: #e5eef9; }
+  .falta { color: #b0582a; background: #fff3e8; }
+  ul { margin: 2px 0 6px 0; padding-left: 22px; }
+  li { margin: 2px 0; }
+  .ficha { border-left: 3px solid #2f6b4f; padding-left: 10px; margin: 6px 0 14px; }
+  @media print { body { margin: 0; } h3 { page-break-after: avoid; } .ficha { page-break-inside: auto; } }
+`;
+
+function actHTML(a) {
+  if (!String(a.t || '').trim()) return '';
+  const nivel = a.b ? ` <em>(${esc(a.b)}${a.v ? ': ' + esc(a.v) : ''})</em>` : '';
+  return esc(a.t.trim()) + nivel;
+}
+function momentoHTML(m, nombre) {
+  const acts = m.acts.map(actHTML).filter(Boolean);
+  const cab = `<b>${nombre} · ${m.min || 0} min.</b>`;
+  if (acts.length === 0) return `<p>${cab} <span class="falta">[Actividades]</span></p>`;
+  if (acts.length === 1) return `<p>${cab} ${acts[0]}</p>`;
+  return `<p>${cab}</p><ul>${acts.map(a => `<li>${a}</li>`).join('')}</ul>`;
+}
+function sesionesDeEtapa(k) { return estado.sesiones.map((s, i) => (+s.etapa === k ? i + 1 : null)).filter(Boolean); }
+
+function diagramaRuta() {
+  const celdas = estado.etapas.map((et, k) => {
+    const n = sesionesDeEtapa(k);
+    const ses = n.length ? (n.length === 1 ? 'sesión ' : 'sesiones ') + listaY(n) : 'sin sesiones';
+    const ultima = k === estado.etapas.length - 1;
+    return `<td class="caja${ultima ? ' dest' : ''}"><span class="peq">Etapa ${k + 1} · ${ses}</span><br>
+      <b>${esc(et.corto || et.nombre || '')}</b><br>${esc(et.detalle || '')}<br>
+      <span class="peq">${et.evidencia ? 'Evidencia: ' + esc(et.evidencia) : ''}</span></td>`;
+  });
+  let filas = '';
+  for (let i = 0; i < celdas.length; i += 3) {
+    const grupo = celdas.slice(i, i + 3);
+    let tr = grupo.join('<td class="flecha">→</td>');
+    for (let k = grupo.length; k < 3; k++) tr += '<td class="flecha"></td><td></td>'; // relleno sin flecha
+    filas += `<tr>${tr}</tr>`;
+  }
+  return `<table class="diag">${filas}</table><p class="pie">Ruta del proyecto · ${estado.etapas.length} etapas, ${estado.sesiones.length} sesiones</p>`;
+}
+
+function diagramaBloom() {
+  // Para cada nivel: en qué sesiones aparece en el propósito
+  const porNivel = BLOOM.map(b => estado.sesiones.map((s, i) => ((s.bloom || []).includes(b) ? 'S' + (i + 1) : null)).filter(Boolean));
+  const usados = porNivel.filter(x => x.length).length;
+  if (!usados) return '<p class="falta">[Marca los niveles de Bloom del propósito en cada sesión para generar la escalera]</p>';
+  // Escalera con celdas combinadas (funciona igual en Word)
+  let filas = '';
+  for (let r = 0; r < 6; r++) {
+    let tr = '';
+    for (let c = 0; c < 6; c++) {
+      if (r < 5 - c) tr += '<td></td>';
+      else if (r === 5 - c) tr += `<td class="esc${c === 5 ? ' dest' : ''}" rowspan="${c + 1}"><b>${BLOOM[c]}</b><br><span class="peq">${porNivel[c].join(' · ') || '—'}</span></td>`;
+    }
+    filas += `<tr>${tr}</tr>`;
+  }
+  return `<table class="bloom">${filas}</table><p class="pie">Progresión de Bloom · ${usados} niveles, ${estado.sesiones.length} sesiones</p>`;
+}
+
+function diagramaVistazo(s, i) {
+  const caja = (m, nombre, dest) => `<td class="caja${dest ? ' dest' : ''}"><span class="peq">${nombre} · ${m.min || 0} min</span><br>
+    ${dato(m.resumen, 'Resumen')}<br><span class="peq"><b>Bloom: ${esc(bloomMomento(m) || '—')}</b></span></td>`;
+  return `<p><b>Sesión ${i + 1} de un vistazo${s.vistazo ? ': ' + esc(s.vistazo) : ''}</b></p>
+    <table class="diag"><tr>${caja(s.inicio, 'Inicio')}<td class="flecha">→</td>${caja(s.desarrollo, 'Desarrollo', true)}<td class="flecha">→</td>${caja(s.cierre, 'Cierre')}</tr></table>
+    <p class="pie">sesión ${i + 1} · inicio, desarrollo y cierre</p>`;
+}
+
+function generarDocumento() {
+  const e = estado, P = e.proyecto, n = e.sesiones.length;
+  const fase = faseDe(e.grado);
+  const metCorta = (e.metodologia.match(/\(([^)]+)\)/) || [])[1] || e.metodologia;
+  const durTexto = `${n} sesiones de ${e.duracion || 60} min`;
+  const bloomTxt = arr => (arr && arr.length ? ` (${ordenBloom(arr).join(' → ')})` : '');
+  let h = '';
+
+  h += `<h1>${dato(e.titulo, 'Título de la planeación')}</h1><p class="fecha">${hoy()}</p>`;
+
+  if (e.instrucciones) h += `<h3>Instrucciones de uso</h3>
+    <p>Esta planeación sigue un orden fijo para que cualquier docente la lea o la reutilice: primero se describe el grupo, luego el currículo, después el proyecto y al final la secuencia y la evaluación.</p>
+    <ul><li><b>Datos de identificación:</b> escuela, docentes, grado y periodo.</li>
+    <li><b>Elementos curriculares:</b> campo formativo, contenido, PDA, ejes y metodología.</li>
+    <li><b>Proyecto:</b> necesidad de la comunidad, propósito general, servicio y producto.</li>
+    <li><b>Ruta del proyecto:</b> mapa de las etapas y progresión de Bloom.</li>
+    <li><b>Secuencia didáctica:</b> una ficha por sesión, siempre con los mismos campos y en el mismo orden.</li>
+    <li><b>Evaluación formativa:</b> los instrumentos que se mencionan en las fichas.</li>
+    <li><b>Recursos:</b> enlaces y materiales de consulta.</li></ul>
+    <p><b>Convenciones:</b> las actividades se redactan en tercera persona con verbo en infinitivo; el nivel de Bloom aparece en cursivas al final de cada actividad; los textos entre corchetes [ ] se completan con los datos del grupo.</p>`;
+
+  // 1. Datos
+  h += `<h2>1. Datos de identificación</h2><table class="datos"><tr><th>Dato</th><th>Contenido</th></tr>
+    <tr><td class="et">Escuela</td><td>${dato(e.escuela, 'Escuela')}</td></tr>
+    <tr><td class="et">Practicante</td><td>${dato(e.practicante, 'Nombre')}</td></tr>
+    <tr><td class="et">Docente tutor(a)</td><td>${dato(e.tutor, 'Nombre')}</td></tr>
+    <tr><td class="et">Fase y grado</td><td>${e.grado ? `Fase ${fase} · ${esc(e.grado)} grado` : dato('', 'Fase y grado')}</td></tr>
+    <tr><td class="et">Periodo</td><td>${dato(e.fechas, 'Fechas de aplicación')} · ${durTexto}</td></tr></table>`;
+
+  // 2. Curriculares
+  h += `<h2>2. Elementos curriculares</h2><table class="datos"><tr><th>Elemento</th><th>Contenido</th></tr>
+    <tr><td class="et">Campo formativo</td><td>${dato(e.campo, 'Campo formativo')}</td></tr>
+    <tr><td class="et">Campo vinculado</td><td>${dato(e.vinculados.join(' · '), 'Campo vinculado')}</td></tr>
+    <tr><td class="et">Contenido</td><td>${dato(e.contenido, 'Copiar del programa analítico vigente')}</td></tr>
+    <tr><td class="et">Proceso de desarrollo de aprendizaje (PDA)</td><td>${dato(e.pda, 'Copiar del programa analítico vigente')}</td></tr>
+    <tr><td class="et">Ejes articuladores</td><td>${dato(e.ejes.join(' · '), 'Ejes articuladores')}</td></tr>
+    <tr><td class="et">Metodología</td><td>${dato(e.metodologia, 'Metodología')}${e.etapas.length ? `, ${e.etapas.length} etapas` : ''}</td></tr>
+    <tr><td class="et">Duración</td><td>${durTexto}</td></tr></table>`;
+
+  // 3. Proyecto
+  h += `<h2>3. Proyecto${/servicio/i.test(e.metodologia) ? ' de Aprendizaje Servicio' : ''}</h2>
+    <p><b>Nombre del proyecto.</b> ${dato(P.nombre, 'Nombre del proyecto')}</p>
+    <p><b>Necesidad de la comunidad.</b> ${dato(P.necesidad, 'Necesidad detectada')}</p>
+    <p><b>Propósito general${bloomTxt(P.bloom)}.</b> ${dato(P.proposito, 'Propósito general')}</p>
+    <p><b>Servicio a la comunidad.</b> ${dato(P.servicio, 'Servicio')}</p>
+    <p><b>Producto final.</b> ${dato(P.producto, 'Producto final')}</p>
+    ${P.contexto ? `<p><b>Vínculo con el contexto.</b> ${esc(P.contexto)}</p>` : ''}`;
+
+  // 4. Ruta
+  h += `<h2>4. Ruta del proyecto</h2>${e.rutaIntro ? `<p>${esc(e.rutaIntro)}</p>` : ''}
+    <p><b>De ${esc(e.etapas[0]?.corto || 'inicio')} a ${esc(e.etapas[e.etapas.length - 1]?.corto || 'cierre')}: ${n} sesiones en ${e.etapas.length} etapas</b></p>
+    ${diagramaRuta()}
+    <p>Las sesiones avanzan en la taxonomía de Bloom revisada; la escalera muestra en qué sesiones predomina cada nivel.</p>
+    ${diagramaBloom()}`;
+
+  // 5. Secuencia
+  h += `<h2>5. Secuencia didáctica</h2><p>La secuencia se organiza por las etapas de ${esc(metCorta)}. Cada sesión tiene una ficha con los mismos campos y en el mismo orden: vistazo, propósito, recursos, inicio, desarrollo y cierre, énfasis docente y evaluación formativa.</p>`;
+  let etapaPrevia = null;
+  e.sesiones.forEach((s, i) => {
+    if (+s.etapa !== etapaPrevia) {
+      etapaPrevia = +s.etapa;
+      h += `<h3>Etapa ${etapaPrevia + 1} · ${esc(e.etapas[etapaPrevia]?.nombre || '')}</h3>`;
+    }
+    h += `<h4>Sesión ${i + 1} · ${dato(s.titulo, 'Título de la sesión')} (${s.duracion || e.duracion || 60} min)</h4><div class="ficha">
+      ${diagramaVistazo(s, i)}
+      <p><b>Propósito${bloomTxt(s.bloom)}.</b> ${dato(s.proposito, 'Propósito')}</p>
+      <p><b>${esc(s.recursoEt || 'Recurso')}:</b> ${dato(s.recurso, 'Recurso')}</p>
+      <p><b>Materiales.</b> ${dato(s.materiales, 'Materiales')}</p>
+      ${momentoHTML(s.inicio, 'Inicio')}${momentoHTML(s.desarrollo, 'Desarrollo')}${momentoHTML(s.cierre, 'Cierre')}
+      <p><b>Énfasis docente.</b> ${dato(s.enfasis, 'Idea que se debe destacar')}</p>
+      <p><b>Evaluación formativa${s.evalBloom ? ` (${esc(s.evalBloom)})` : ''}.</b> ${dato(s.indicador, 'Indicador de logro')} <b>Evidencia:</b> ${dato(s.evidencia, 'Evidencia')}. <b>Instrumento:</b> ${dato(s.instrumento, 'Instrumento')}.</p>
+    </div>`;
+  });
+
+  // 6. Evaluación
+  const instrumentos = [...new Set(e.sesiones.map(s => (s.instrumento || '').trim()).filter(Boolean))];
+  h += `<h2>6. Evaluación formativa</h2>
+    <p>${e.evalIntro ? esc(e.evalIntro) : 'Instrumentos que se mencionan en las fichas: ' + (instrumentos.map(esc).join('; ') || '[Instrumentos]') + '.'}</p>
+    <h4>Lista de cotejo por sesión</h4>
+    <table class="datos"><tr><th>Sesión</th><th>Indicador de logro</th><th>Logrado</th><th>En proceso</th><th>Observaciones</th></tr>
+    ${e.sesiones.map((s, i) => `<tr><td>${i + 1}</td><td>${dato(s.indicador, 'Indicador')}</td><td></td><td></td><td></td></tr>`).join('')}</table>`;
+  const preg = lineas(e.encuesta.preguntas);
+  if (preg.length) h += `<h4>${esc(e.encuesta.titulo || 'Encuesta')}</h4><ul>${preg.map(p => `<li>${esc(p)}</li>`).join('')}</ul>`;
+  if (e.rubrica.criterios.length) h += `<h4>${esc(e.rubrica.titulo || 'Rúbrica')}</h4>
+    <table class="datos"><tr><th>Criterio</th><th>Lo logra (3)</th><th>En proceso (2)</th><th>Requiere apoyo (1)</th></tr>
+    ${e.rubrica.criterios.map(c => `<tr><td><b>${esc(c.c)}</b>${c.b ? ` <em>(${esc(c.b)})</em>` : ''}</td><td>${esc(c.n3)}</td><td>${esc(c.n2)}</td><td>${esc(c.n1)}</td></tr>`).join('')}</table>`;
+  const items = lineas(e.autoeval.items);
+  if (items.length || e.autoeval.frase) h += `<h4>${esc(e.autoeval.titulo || 'Autoevaluación')}</h4>
+    ${items.map(x => `<p>☐ ${esc(x)}</p>`).join('')}${e.autoeval.frase ? `<p>${esc(e.autoeval.frase)}</p>` : ''}`;
+
+  // 7. Recursos
+  const rec = lineas(e.recursos);
+  h += `<h2>7. Recursos</h2>${rec.length ? `<ul>${rec.map(r => `<li>${esc(r)}</li>`).join('')}</ul>` : '<p class="falta">[Recursos y materiales de consulta]</p>'}`;
+  return h;
+}
+
+function documentoCompleto(paraWord) {
+  const cab = paraWord
+    ? `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">`
+    : '<html lang="es">';
+  return `<!DOCTYPE html>${cab}<head><meta charset="utf-8"><title>${esc(estado.titulo || 'Planeación')}</title><style>${ESTILO_DOC}</style></head><body>${generarDocumento()}</body></html>`;
+}
+
+function dibujarVista() {
+  const marco = document.getElementById('marco');
+  const y = marco.contentWindow ? marco.contentWindow.scrollY : 0;
+  marco.srcdoc = documentoCompleto(false);
+  marco.onload = () => marco.contentWindow.scrollTo(0, y);
+}
+
+/* =====================================================================
+   BOTONES DE LA BARRA
+   ===================================================================== */
+const nombreArchivo = ext => (estado.titulo || 'planeacion').replace(/[\\/:*?"<>|]/g, '').trim().slice(0, 80) + ext;
+function descargar(contenido, tipo, nombre) {
+  const url = URL.createObjectURL(new Blob([contenido], { type: tipo }));
+  const a = document.createElement('a'); a.href = url; a.download = nombre; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
+}
+document.getElementById('btnWord').onclick = () => { descargar('﻿' + documentoCompleto(true), 'application/msword', nombreArchivo('.doc')); avisar('Word descargado'); };
+document.getElementById('btnPdf').onclick = () => { dibujarVista(); setTimeout(() => document.getElementById('marco').contentWindow.print(), 400); };
+document.getElementById('btnGuardar').onclick = () => { descargar(JSON.stringify(estado, null, 2), 'application/json', nombreArchivo('.json')); avisar('Datos guardados'); };
+document.getElementById('archivo').onchange = ev => {
+  const f = ev.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { try { estado = Object.assign(estadoVacio(), JSON.parse(r.result)); dibujarFormulario(); alCambiar(); avisar('Datos abiertos'); } catch (e) { alert('Ese archivo no es una planeación válida.'); } };
+  r.readAsText(f); ev.target.value = '';
+};
+document.getElementById('btnNueva').onclick = () => {
+  if (!confirm('Se borrará lo que tienes en pantalla (guarda antes si lo quieres conservar). ¿Continuar?')) return;
+  estado = estadoVacio(); dibujarFormulario(); alCambiar(); window.scrollTo(0, 0);
+};
+document.getElementById('btnEjemplo').onclick = () => {
+  if (!confirm('Se reemplazará lo que tienes en pantalla con la planeación de ejemplo. ¿Continuar?')) return;
+  estado = ejemplo(); dibujarFormulario(); alCambiar(); window.scrollTo(0, 0);
+};
+
+/* =====================================================================
+   EJEMPLO: «Detectives de la Revolución» (la planeación original)
+   ===================================================================== */
+function ejemplo() {
+  const A = (t, b, v = '') => ({ t, b, v });
+  const M = (min, resumen, acts) => ({ min, resumen, acts });
+  const e = estadoVacio();
+  Object.assign(e, {
+    titulo: 'Planeación AS: Detectives de la Revolución',
+    escuela: 'Escuela Primaria Federal Magisterio', grado: '5.º', fechas: '', duracion: 60,
+    campo: 'Ética, Naturaleza y Sociedades', vinculados: ['Lenguajes'], contenido: '', pda: '',
+    ejes: ['Pensamiento crítico', 'Apropiación de las culturas a través de la lectura y la escritura', 'Interculturalidad crítica'],
+    metodologia: 'Aprendizaje Servicio (AS)',
+    rutaIntro: 'Cada etapa de Aprendizaje Servicio ocupa una o dos sesiones y usa una o dos salas del museo; la encuesta del inicio se repite el día del servicio para medir el cambio en la comunidad.',
+    evalIntro: 'Cuatro instrumentos cubren todas las sesiones: la lista de cotejo registra los indicadores sesión por sesión; la encuesta mide el impacto del servicio al inicio y al final; la rúbrica valora el desempeño como guía; y la autoevaluación cierra el proyecto.',
+    recursos: 'Museo Histórico Interactivo: La Revolución Mexicana, recurso digital de 7 salas para 5.º grado.\nConstitución Política de los Estados Unidos Mexicanos de 1917: artículos 3.º, 27 y 123 (fragmentos adaptados en la Sala 4 del museo).\n[Programa analítico del grupo: contenido y PDA de Ética, Naturaleza y Sociedades.]'
+  });
+  e.proyecto = {
+    nombre: 'Detectives de la Revolución: llevamos el museo a nuestra comunidad.',
+    necesidad: 'En la escuela y en las familias, la Revolución Mexicana se vive casi solo como el desfile del 20 de noviembre; pocas personas conocen sus causas o los derechos que dejó.',
+    bloom: ['Comprender', 'Crear'],
+    proposito: 'Explicar las causas, los actores, los documentos y las consecuencias de la Revolución Mexicana, y difundir entre las familias los derechos sociales reconocidos en la Constitución de 1917.',
+    servicio: 'Guiar a familias y a otro grupo por el museo interactivo museo1910.web.app y entregar una guía ilustrada de tres derechos: educación (art. 3.º), tierra (art. 27) y trabajo (art. 123).',
+    producto: 'Recorrido guiado del museo y Guía de derechos para las familias.',
+    contexto: 'Recuperar los hechos de Sonora que incluye el museo: la huelga de Cananea (1906) como causa y el Plan de Agua Prieta (1920) como cierre de la etapa armada. [Sustituir por un hecho local si el grupo es de otro estado.]'
+  };
+  const det = [['Sala 1 · boleto de entrada', 'encuesta familiar'], ['Salas 2 a 5 · causas a 1920', 'libreta de pistas'], ['Sala 6 · qué cambió y qué no', 'plan por equipo'], ['Sala 7 · ensayo de guías', 'guía de derechos'], ['Recorrido con las familias', 'encuesta final']];
+  e.etapas.forEach((et, k) => { et.detalle = det[k][0]; et.evidencia = det[k][1]; });
+  const S = (o) => Object.assign(sesionVacia(), o);
+  e.sesiones = [
+    S({ etapa: 0, titulo: '¿Qué sabe la comunidad sobre la Revolución?', vistazo: '¿qué sabe la comunidad?', bloom: ['Recordar', 'Comprender'],
+      proposito: 'Recordar los conocimientos previos del grupo sobre la Revolución Mexicana e identificar lo que conoce la comunidad mediante la elaboración de una encuesta.',
+      recursoEt: 'Sala del museo', recurso: 'Sala 1 · Bienvenida.', materiales: 'Computadora y proyector · museo1910.web.app · hojas para la encuesta · pizarrón.',
+      inicio: M(10, 'Escuchar a Mateo y recoger ideas previas', [A('Proyectar la Sala 1 y reproducir con el botón Escuchar el saludo de Mateo, el detective del museo. Preguntar al grupo: «¿Qué hacemos cada 20 de noviembre? ¿Por qué creen que se celebra?». Registrar en el pizarrón las ideas de los alumnos sin corregirlas.', 'Recordar')]),
+      desarrollo: M(35, 'Boleto de entrada y redacción de la encuesta', [
+        A('Solicitar a cada alumno que conteste el «boleto de entrada» de la Sala 1 (4 preguntas sin puntaje). En caso de no contar con computadoras suficientes, proyectarlo y pedir que respondan en una hoja.', 'Recordar'),
+        A('Contar en plenaria, a mano alzada, cuántos alumnos ubicaron 1910 como año de inicio y cuántos saben por qué comenzó.', 'Recordar'),
+        A('Leer en voz alta el texto «¿Qué fue la Revolución Mexicana?» de la Sala 1 y pedir que subrayen las cuatro causas mencionadas: desigualdad, falta de democracia, injusticias laborales y concentración de tierras.', 'Comprender', 'identificar'),
+        A('Organizar al grupo en parejas para redactar la encuesta familiar: las cuatro preguntas del boleto y una adicional sobre los derechos que dejó la Revolución.', 'Comprender')]),
+      cierre: M(15, 'Reto de servicio: encuesta a 3 familiares', [A('Plantear al grupo el reto de servicio: averiguar qué sabe la comunidad sobre la Revolución. Encargar la aplicación de la encuesta a tres personas de la casa o del vecindario.', 'Comprender')]),
+      enfasis: 'Destacar que el grupo deja de ser visitante del museo para convertirse en detective que investiga a su comunidad.',
+      evalBloom: 'Comprender', indicador: 'Formula preguntas claras para conocer lo que otras personas saben de un hecho histórico.', evidencia: 'boleto de entrada contestado y encuesta redactada', instrumento: 'lista de cotejo' }),
+    S({ etapa: 1, titulo: '¿Por qué estalló la Revolución y quiénes participaron?', vistazo: 'causas y personajes', bloom: ['Comprender', 'Analizar'],
+      proposito: 'Clasificar las causas políticas, económicas y sociales de la Revolución Mexicana y relacionar a cinco personajes con sus ideales.',
+      recursoEt: 'Salas del museo', recurso: 'Sala 2 · Las causas y Sala 3 · Los personajes.', materiales: 'Resultados de la encuesta · computadora y proyector · museo (Salas 2 y 3) · libreta o cuaderno.',
+      inicio: M(10, 'Gráfica de la encuesta familiar', [A('Concentrar en el pizarrón los resultados de la encuesta familiar: cuántas personas conocían el año de inicio, cuántas sabían por qué comenzó y cuántas nombraron algún derecho. Elaborar con el grupo una gráfica de barras y concluir que esa es la necesidad que atenderá el proyecto.', 'Analizar')]),
+      desarrollo: M(40, 'Causas, personajes y libreta del detective', [
+        A('Leer en voz alta el apartado del Porfiriato de la Sala 2 y los casos de Cananea, Sonora (1906) y Río Blanco, Veracruz (1907). Preguntar: «¿Por qué protestaban los mineros mexicanos si hacían el mismo trabajo que los extranjeros?».', 'Comprender'),
+        A('Organizar equipos para clasificar seis situaciones como causa política, económica o social y solicitar que argumenten su elección antes de responder.', 'Analizar', 'clasificar'),
+        A('Asignar a cada equipo un personaje de la Sala 3 (Díaz, Madero, Zapata, Villa o Carranza), reproducir su diálogo y pedir que registren en la libreta quién fue, qué defendía y cuál fue su lema o plan.', 'Comprender'),
+        A('Resolver la actividad «¿Quién dijo qué?» y guardar en la libreta del detective las pistas obtenidas.', 'Recordar')]),
+      cierre: M(10, '«Soy ___ y luché por ___»', [A('Solicitar a cada equipo que presente a su personaje con la frase «Soy ___ y luché por ___». Cuestionar al grupo si todos los revolucionarios buscaban lo mismo.', 'Analizar', 'comparar')]),
+      enfasis: 'Insistir en que cada respuesta debe justificarse y no adivinarse.',
+      evalBloom: 'Analizar', indicador: 'Clasifica causas políticas, económicas y sociales y da un ejemplo de cada una.', evidencia: 'gráfica de la encuesta, clasificación de causas y libreta del detective', instrumento: 'lista de cotejo' }),
+    S({ etapa: 1, titulo: '¿Qué documentos transformaron a México?', vistazo: 'documentos y línea del tiempo', bloom: ['Comprender', 'Aplicar'],
+      proposito: 'Explicar el propósito del Plan de San Luis, el Plan de Ayala y la Constitución de 1917, y ordenar cronológicamente los principales hechos de 1876 a 1920.',
+      recursoEt: 'Salas del museo', recurso: 'Sala 4 · Los documentos y Sala 5 · La línea del tiempo.', materiales: 'Museo (Salas 4 y 5) · tarjetas con fechas · cinta adhesiva · cuaderno.',
+      inicio: M(10, 'Preguntas relámpago', [A('Repasar las pistas de la libreta mediante preguntas relámpago: «¿Quién decía Tierra y Libertad? ¿Qué ocurrió el 20 de noviembre de 1910?».', 'Recordar')]),
+      desarrollo: M(40, 'Tres documentos y línea del tiempo en el piso', [
+        A('Leer los fragmentos adaptados de los tres documentos de la Sala 4 y solicitar que registren en el cuaderno, para cada uno, quién lo escribió, cuándo y qué pedía.', 'Comprender'),
+        A('Resolver las preguntas de la Sala 4 y la actividad de relacionar cada documento con su autor y su propósito.', 'Comprender', 'relacionar'),
+        A('Construir en el piso una línea del tiempo con tarjetas (1876, 1910, 20 de noviembre de 1910, 1911, 1913, 1914, 1917 y 1920). Pedir a cada pareja que coloque su tarjeta en el lugar correcto y lea la explicación del museo.', 'Aplicar'),
+        A('Comprobar el orden con la actividad de la Sala 5.', 'Aplicar')]),
+      cierre: M(10, 'Los tres derechos de 1917', [A('Señalar en la línea del tiempo los tres derechos de 1917: educación (art. 3.º), tierra (art. 27) y trabajo (art. 123). Preguntar si alguno de esos derechos se ejerce hoy en sus familias.', 'Analizar', 'relacionar')]),
+      enfasis: 'Resaltar que los documentos históricos permiten conocer lo que las personas del pasado pedían y decidían.',
+      evalBloom: 'Aplicar', indicador: 'Ordena cronológicamente al menos cinco hechos y explica qué pedía cada documento.', evidencia: 'registro de documentos y línea del tiempo ordenada', instrumento: 'lista de cotejo' }),
+    S({ etapa: 2, titulo: '¿Qué cambió, qué permaneció y cómo puede ayudar el grupo?', vistazo: 'cambios y plan de servicio', bloom: ['Analizar', 'Evaluar', 'Crear'],
+      proposito: 'Distinguir los cambios y las continuidades que dejó la Revolución Mexicana, valorar cómo atender la necesidad detectada y planificar el servicio a la comunidad.',
+      recursoEt: 'Sala del museo', recurso: 'Sala 6 · Las consecuencias.', materiales: 'Museo (Sala 6) · formato de plan de trabajo · hojas para la invitación.',
+      inicio: M(10, '«Antes o después»', [A('Resolver en grupo la actividad «Antes o después» de la Sala 6 (6 situaciones) y leer el texto de continuidades: el reparto de tierras fue lento y la desigualdad no desapareció.', 'Analizar', 'distinguir')]),
+      desarrollo: M(35, 'Discusión, roles y plan de trabajo', [
+        A('Guiar una discusión a partir de la pregunta: «Si la Constitución reconoce derechos, pero casi nadie los conoce, ¿qué puede hacer el grupo?». Orientar las respuestas hacia el servicio: dar a conocer el museo y los derechos.', 'Evaluar', 'valorar'),
+        A('Formar cuatro equipos y solicitar que cada uno elija la sala que guiará el día del servicio (Causas, Personajes, Documentos o Consecuencias) y uno de los tres artículos para la guía de derechos.', 'Evaluar', 'decidir'),
+        A('Asignar en cada equipo los roles de guía, ilustrador, redactor e invitador.', 'Aplicar'),
+        A('Elaborar por equipo el plan de trabajo con actividades, responsables, materiales y fechas.', 'Crear', 'planificar')]),
+      cierre: M(15, 'Invitación a las familias', [A('Socializar los planes, acordar la fecha del recorrido y el grupo invitado, y redactar de manera colectiva la invitación a las familias.', 'Crear')]),
+      enfasis: 'Destacar que el conocimiento adquiere sentido cuando se comparte con quienes lo necesitan.',
+      evalBloom: 'Evaluar', indicador: 'Distingue un cambio y una continuidad de la Revolución y justifica la propuesta de servicio de su equipo.', evidencia: 'actividad «Antes o después» y plan de trabajo por equipo', instrumento: 'lista de cotejo' }),
+    S({ etapa: 3, titulo: 'Preparación de las y los guías', vistazo: 'ensayo de guías', bloom: ['Aplicar', 'Evaluar'],
+      proposito: 'Explicar con palabras propias el contenido de la sala asignada y valorar el desempeño como guía mediante la coevaluación.',
+      recursoEt: 'Sala del museo', recurso: 'Sala 7 · Detectives (5 misiones).', materiales: 'Museo (Sala 7 y Resultados) · formato de guion · rúbrica del guía.',
+      inicio: M(10, 'Acertar vs. explicar', [A('Ejemplificar la diferencia entre acertar y explicar: acertar es responder «1910»; explicar es exponer por qué la población se levantó ese año.', 'Comprender')]),
+      desarrollo: M(40, 'Misiones, guion y ensayos', [
+        A('Resolver por equipos las cinco misiones de la Sala 7 y solicitar que, antes de elegir, un integrante explique en voz alta su respuesta.', 'Aplicar'),
+        A('Revisar el puntaje en Resultados, identificar la misión con más errores y repasar la sala correspondiente.', 'Analizar'),
+        A('Elaborar el guion de la sala asignada con saludo, tres datos clave, una pregunta para el visitante y despedida, con una duración máxima de tres minutos.', 'Crear'),
+        A('Organizar ensayos entre parejas de equipos: un equipo guía y el otro asume el papel de visitante.', 'Aplicar')]),
+      cierre: M(10, 'Coevaluación con rúbrica', [A('Coevaluar con la rúbrica del guía: el equipo visitante señala una fortaleza y una mejora.', 'Evaluar')]),
+      enfasis: 'Recordar que un guía no lee la pantalla: narra la historia y formula preguntas.',
+      evalBloom: 'Aplicar', indicador: 'Explica con sus palabras al menos tres datos de la sala asignada.', evidencia: 'puntaje en Resultados y guion de la sala', instrumento: 'rúbrica del guía (coevaluación)' }),
+    S({ etapa: 3, titulo: 'Elaboración de la guía de derechos', vistazo: 'guía de derechos', bloom: ['Crear'],
+      proposito: 'Diseñar una página de la guía de derechos que relacione un hecho de la Revolución con un derecho vigente.',
+      recursoEt: 'Sala del museo', recurso: 'Sala 4 (fragmento de la Constitución de 1917) como consulta.', materiales: 'Hojas blancas o cartulina · colores · ejemplo de página · museo (Sala 4) · copias de la guía para las familias.',
+      inicio: M(10, 'Ejemplo de página', [A('Presentar un ejemplo de página con tres apartados: «Antes de 1910», «Lo que se pidió» y «Lo que hoy tenemos». Recordar que la guía está dirigida a familias que desconocen el tema.', 'Comprender')]),
+      desarrollo: M(40, 'Redactar, ilustrar y revisar', [
+        A('Solicitar a cada equipo que redacte su página según el artículo elegido: educación (art. 3.º), tierra (art. 27) o trabajo (art. 123). Asignar al cuarto equipo la portada y la presentación de la guía.', 'Crear'),
+        A('Indicar al ilustrador que dibuje una escena del antes y otra del ahora, y al redactor que escriba un máximo de cinco renglones por apartado con lenguaje sencillo.', 'Crear'),
+        A('Intercambiar páginas entre equipos para revisar ortografía y claridad, con la pregunta guía: «¿Lo entendería una persona que no conoce el tema?».', 'Evaluar'),
+        A('Corregir la página y preparar lo necesario para el recorrido: computadora, proyector y letreros de las salas.', 'Crear')]),
+      cierre: M(10, 'Integrar la guía y ensayar', [A('Integrar la guía completa y ensayar el recorrido de principio a fin.', 'Aplicar')]),
+      enfasis: 'Destacar que la guía debe ser clara, breve e ilustrada para que las familias conozcan sus derechos.',
+      evalBloom: 'Crear', indicador: 'Elabora una página que relaciona un hecho de la Revolución con un derecho actual de su familia.', evidencia: 'página de la guía de derechos', instrumento: 'lista de cotejo' }),
+    S({ etapa: 4, titulo: 'Día del servicio: recorrido guiado del museo', vistazo: 'día del servicio', bloom: ['Evaluar'],
+      proposito: 'Prestar el servicio a la comunidad y valorar el cambio en los conocimientos de las familias y del propio grupo.',
+      recursoEt: 'Salas del museo', recurso: 'recorrido completo; cada equipo se hace cargo de su sala.', materiales: 'Computadora y proyector · museo completo · guías de derechos impresas · encuestas · rúbrica del guía · formato de autoevaluación.',
+      inicio: M(10, 'Recibir a las familias', [A('Recibir a las familias o al grupo invitado. Solicitar a un alumno que explique el propósito del proyecto con apoyo de la gráfica de la encuesta inicial.', 'Comprender')]),
+      desarrollo: M(35, 'Recorrido guiado y encuesta final', [
+        A('Realizar el recorrido guiado: cada equipo presenta su sala en un máximo de tres minutos, con el museo proyectado, y formula su pregunta al visitante.', 'Aplicar'),
+        A('Entregar la guía de derechos a cada familia.', 'Aplicar'),
+        A('Aplicar de nuevo a los visitantes la encuesta de la sesión 1.', 'Evaluar')]),
+      cierre: M(15, 'Comparar encuestas y autoevaluación', [A('Contar las respuestas nuevas y compararlas con la gráfica inicial. Solicitar que respondan por escrito dos preguntas de reflexión de la Sala 6: si todos los problemas sociales desaparecieron después de la Revolución y qué importancia tiene hoy la Constitución de 1917. Aplicar la autoevaluación.', 'Evaluar', 'juzgar')]),
+      enfasis: 'Reconocer ante el grupo que lo aprendido ya sirve a otras personas.',
+      evalBloom: 'Evaluar', indicador: 'Argumenta con un ejemplo por qué la Revolución sigue siendo importante hoy.', evidencia: 'comparación de encuestas y reflexión escrita', instrumento: 'rúbrica del guía, encuesta y autoevaluación' })
+  ];
+  e.encuesta = { titulo: 'Encuesta para la comunidad (sesiones 1 y 7)', preguntas: '¿Has escuchado hablar de la Revolución Mexicana? (Sí · Un poco · No)\n¿Conoces a alguno de sus personajes? ¿A quién?\n¿Sabes por qué comenzó?\n¿En qué año inició? (1810 · 1910 · 1917 · No lo recuerdo)\n¿Qué derecho tienes hoy gracias a la Revolución?' };
+  e.rubrica = { titulo: 'Rúbrica del guía (sesiones 5 y 7)', criterios: [
+    { c: 'Contenido histórico', b: 'Comprender', n3: 'Explica tres datos de su sala con sus palabras y sin errores', n2: 'Explica dos datos o lee parte del texto', n1: 'Solo lee la pantalla o confunde datos' },
+    { c: 'Causa y consecuencia', b: 'Analizar', n3: 'Relaciona un hecho con su causa o con un derecho actual', n2: 'Menciona la causa o el derecho sin relacionarlos', n1: 'No establece relaciones' },
+    { c: 'Comunicación', b: 'Aplicar', n3: 'Habla claro, mira al visitante y hace su pregunta', n2: 'Habla claro pero no involucra al visitante', n1: 'Le cuesta hacerse entender' },
+    { c: 'Trabajo en equipo', b: 'Evaluar', n3: 'Cumple su rol y apoya a sus compañeros', n2: 'Cumple su rol con recordatorios', n1: 'No cumple su rol' }] };
+  e.autoeval = { titulo: 'Autoevaluación del detective (sesión 7)',
+    items: 'Puedo explicar por qué empezó la Revolución Mexicana.\nReconozco a cinco personajes y lo que defendía cada uno.\nSé qué pedían el Plan de San Luis, el Plan de Ayala y la Constitución de 1917.\nPuedo decir un derecho que tengo hoy gracias a la Revolución.\nCumplí mi rol en el equipo y ayudé en el servicio.',
+    frase: 'Al final, cada alumno completa por escrito: «Lo que más me costó fue… Lo que más me gustó de ser guía fue…».' };
+  return e;
+}
+
+/* ---------- Arranque ---------- */
+dibujarFormulario();
+dibujarVista();
+</script>
+</body>
+</html>
